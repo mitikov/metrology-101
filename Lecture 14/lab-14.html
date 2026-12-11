@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Приймання вимірювального каналу</title>
+<style>
+body{max-width:51rem;margin:2rem auto;padding:0 1rem;background:#fbf9f3;color:#102b3d;font:1rem/1.55 system-ui,sans-serif}h1,h2{line-height:1.2}section{margin:2rem 0;border-top:1px solid #9fbbc7}label{display:block;margin:.45rem 0}input,button,select{font:inherit}input[type=number]{width:6rem}button{color:white;background:#0b5370;border:0;border-radius:.25rem;padding:.4em .75em;margin:.5em 0}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #a34724;outline-offset:3px}output{display:block;background:#e2eff4;padding:.6em 1em;white-space:pre-wrap}small{display:block}code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>Чи можна прийняти вимірювальний канал?</h1>
+<p>Лекція 14. Спочатку запишіть прогноз, потім перевірте його. Усі числа й дати умовні. Цей тренажер не визначає правової застосовності та не зберігає звіт.</p>
+<section>
+<h2>А. Реєстр: пересуньте контрольну дату</h2>
+<p>P-21: документ є, дата 11.12.2026. P-22: документа немає, дата 20.12.2026. PH-07: документ є, дата 08.12.2026. T-04: документ є, дати немає.</p>
+<label>Контрольна дата <input id="date" type="date" value="2026-12-11"></label>
+<label><input type="checkbox" id="extra"> Додати P-23 без документа, з датою 07.12.2026</label>
+<button id="runA" type="button">Переглянути проблемні записи</button>
+<output id="a" aria-live="polite">Дата вважається минулою, якщо вона раніше контрольної.</output>
+</section>
+
+<section>
+<h2>Б. Випробування: змініть один доказ</h2>
+<p>При 1000 кПа перший показ 1004,5 кПа, допуск похибки ±5 кПа. Допуск гістерезису 2 кПа. Температурний прогін є лише при 20 °C, а вимога стосується 45 °C.</p>
+<label>Другий показ при 1000 кПа, кПа <input id="down" type="number" step="any" value="1007"></label>
+<button id="runB" type="button">Звірити три вимоги</button>
+<output id="b" aria-live="polite"></output>
+</section>
+
+<section>
+<h2>В. Калібрування: змініть невизначеність</h2>
+<label>Точка <select id="point"><option value="0">300 / 304 кПа</option><option value="1">900 / 895 кПа</option><option value="2">1500 / 1509 кПа</option></select></label>
+<label>Розширена невизначеність оцінки E, кПа <input id="unc" type="number" min="0" step="any" value="2"></label>
+<button id="runC" type="button">Порахувати поправку та інтервал</button>
+<output id="c" aria-live="polite">Допуск [−6; +6] кПа.</output>
+</section>
+
+<section>
+<h2>Г. Приймання: змініть умови середовища</h2>
+<p>Потрібно 0–2 МПа, 10–40 °C, U до 5 кПа включно, методика і протокол. У стенда C є обидва документи, 0–2,5 МПа, 5–45 °C, U = 4,5 кПа. У каналу D: 0–2 МПа, верхня температура 50 °C, лише методика; U не надано.</p>
+<label>Нижня межа температури каналу D, °C <input id="temp" type="number" step="any" value="15"></label>
+<button id="runD" type="button">Звірити докази</button>
+<output id="d" aria-live="polite"></output>
+</section>
+<script>
+'use strict';
+const records=[['P-21',true,'2026-12-11'],['P-22',false,'2026-12-20'],['PH-07',true,'2026-12-08'],['T-04',true,null]];
+const pts=[[300,304],[900,895],[1500,1509]];
+const eps=1e-9;
+const fmt=new Intl.NumberFormat('uk-UA',{maximumFractionDigits:3});
+function attention(list,day){
+  return list.map(([id,doc,due])=>[id,[!doc?'немає документа':null,!due?'немає дати':due<day?'прострочено':null].filter(Boolean)]).filter(([,why])=>why.length);
+}
+function tests(second){
+  const h=Math.abs(second-1004.5);
+  return [h,h<=2+eps?'підтверджено':'не відповідає'];
+}
+function calibration(ref,x,u){
+  const e=x-ref, lo=e-u, hi=e+u;
+  return {e,c:-e,lo,hi,decision:lo>=-6-eps&&hi<=6+eps?'відповідає':lo>6+eps||hi< -6-eps?'не відповідає':'невизначено'};
+}
+function review(channel){
+  const status=(v,pass)=>v==null?'не доведено':pass(v)?'виконано':'не виконано';
+  return [
+    ['Діапазон',status(channel.range,([a,b])=>a<=0&&b>=2)],
+    ['Середовище',status(channel.temp,([a,b])=>a<=10&&b>=40)],
+    ['Невизначеність',status(channel.u,v=>v<=5)],
+    ['Методика',status(channel.method,v=>v)],
+    ['Протокол',status(channel.report,v=>v)]
+  ];
+}
+if(typeof document!=='undefined'){
+  const el=id=>document.getElementById(id);
+  const num=id=>el(id).valueAsNumber;
+  el('runA').onclick=()=>{
+    if(!el('date').value){el('a').textContent='Вкажіть контрольну дату.';return;}
+    const list=el('extra').checked?[...records,['P-23',false,'2026-12-07']]:records;
+    el('a').textContent=attention(list,el('date').value).map(([id,why])=>id+': '+why.join(', ')).join('\n')||'Записів, що потребують уваги, немає.';
+  };
+  el('runB').onclick=()=>{
+    const n=num('down');if(!Number.isFinite(n)){el('b').textContent='Введіть другий показ.';return;}
+    const [h,s]=tests(n);
+    el('b').textContent='Похибка: +4,5 кПа, підтверджено.\nГістерезис: '+fmt.format(h)+' кПа, '+s+'.\n45 °C: не перевірено.';
+  };
+  el('runC').onclick=()=>{
+    const u=num('unc');if(!Number.isFinite(u)||u<0){el('c').textContent='Вкажіть невід’ємне U.';return;}
+    const r=calibration(...pts[Number(el('point').value)],u);
+    el('c').textContent='E = '+fmt.format(r.e)+' кПа. C = '+fmt.format(r.c)+' кПа.\nІнтервал ['+fmt.format(r.lo)+'; '+fmt.format(r.hi)+'] кПа: '+r.decision+'.';
+  };
+  el('runD').onclick=()=>{
+    const t=num('temp');if(!Number.isFinite(t)||t>50){el('d').textContent='Вкажіть нижню межу не вище 50 °C.';return;}
+    const rows=(name,z)=>name+'\n'+review(z).map(a=>a.join(': ')).join('\n');
+    el('d').textContent=rows('Стенд C',{range:[0,2.5],temp:[5,45],u:4.5,method:true,report:true})+'\n\n'+rows('Канал D',{range:[0,2],temp:[t,50],u:null,method:true,report:null})+'\nЗастосовність норм для D має перевірити відповідальна особа.';
+  };
+}
+</script>
+</body>
+</html>
